@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Web Camera & Gallery</title>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg: #111827;
+            --text: #f3f4f6;
+            --panel: #1f2937;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        h1, h2 { text-align: center; }
+
+        /* Camera Section */
+        .camera-container {
+            background: var(--panel);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            text-align: center;
+            max-width: 600px;
+            width: 100%;
+            margin-bottom: 30px;
+        }
+
+        video {
+            width: 100%;
+            border-radius: 8px;
+            background: #000;
+            margin-bottom: 15px;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        select, button {
+            padding: 10px 15px;
+            border: none;
+            border-radius: 6px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+        select { background: #374151; color: white; }
+        
+        button {
+            background-color: var(--primary);
+            color: white;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+
+        button:hover { background-color: #1d4ed8; }
+        .danger-btn { background-color: #dc2626; }
+        .danger-btn:hover { background-color: #b91c1c; }
+
+        /* Gallery Section */
+        .gallery {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 15px;
+            width: 100%;
+            max-width: 900px;
+        }
+
+        .gallery-item {
+            position: relative;
+            border-radius: 8px;
+            overflow: hidden;
+            background: #000;
+        }
+
+        .gallery-item img {
+            width: 100%;
+            height: 180px;
+            object-fit: cover;
+            cursor: pointer;
+            transition: transform 0.2s;
+            display: block;
+        }
+
+        .gallery-item img:hover {
+            transform: scale(1.05);
+            opacity: 0.8;
+        }
+
+        .item-actions {
+            position: absolute;
+            bottom: 5px;
+            right: 5px;
+            display: flex;
+            gap: 5px;
+        }
+
+        .item-actions button {
+            padding: 6px;
+            font-size: 12px;
+            border-radius: 4px;
+            background: rgba(0,0,0,0.7);
+        }
+
+        .item-actions button:hover { background: rgba(0,0,0,0.9); }
+
+        /* Modal / Zoom System */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9);
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            z-index: 1000;
+        }
+
+        .modal-controls {
+            position: absolute;
+            top: 20px;
+            display: flex;
+            gap: 15px;
+            z-index: 1001;
+        }
+
+        .modal-img-container {
+            width: 90%;
+            height: 80%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        .modal img {
+            max-width: 100%;
+            max-height: 100%;
+            transition: transform 0.2s ease;
+        }
+
+        /* Filter Classes */
+        .none { filter: none; }
+        .grayscale { filter: grayscale(100%); }
+        .sepia { filter: sepia(100%); }
+        .invert { filter: invert(100%); }
+        .blur { filter: blur(4px); }
+        .contrast { filter: contrast(200%); }
+    </style>
+</head>
+<body>
+
+    <h1>Pro Web Camera & Gallery</h1>
+
+    <div class="camera-container">
+        <video id="video" autoplay playsinline></video>
+        
+        <div class="controls">
+            <select id="filterSelect">
+                <option value="none">No Filter</option>
+                <option value="grayscale">Grayscale</option>
+                <option value="sepia">Sepia</option>
+                <option value="invert">Invert</option>
+                <option value="blur">Blur</option>
+                <option value="contrast">High Contrast</option>
+            </select>
+            <button id="captureBtn">📸 Capture Photo</button>
+        </div>
+        <canvas id="canvas" style="display: none;"></canvas>
+    </div>
+
+    <h2>My Gallery</h2>
+    <div class="controls">
+        <button class="danger-btn" id="clearGalleryBtn">🗑️ Delete All</button>
+    </div>
+    <div class="gallery" id="gallery"></div>
+
+    <div class="modal" id="modal">
+        <div class="modal-controls">
+            <button id="zoomOutBtn">➖ Zoom Out</button>
+            <button id="zoomInBtn">➕ Zoom In</button>
+            <button class="danger-btn" id="closeModalBtn">✖ Close</button>
+        </div>
+        <div class="modal-img-container">
+            <img id="modalImg" src="" alt="Full size image">
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const captureBtn = document.getElementById('captureBtn');
+        const filterSelect = document.getElementById('filterSelect');
+        const gallery = document.getElementById('gallery');
+        const clearGalleryBtn = document.getElementById('clearGalleryBtn');
+        
+        // Modal Elements
+        const modal = document.getElementById('modal');
+        const modalImg = document.getElementById('modalImg');
+        const closeModalBtn = document.getElementById('closeModalBtn');
+        const zoomInBtn = document.getElementById('zoomInBtn');
+        const zoomOutBtn = document.getElementById('zoomOutBtn');
+
+        let currentZoom = 1;
+        let db;
+
+        // --- 1. Database Setup (IndexedDB for High Storage Capacity) ---
+        const request = indexedDB.open("CameraAppDB", 1);
+        
+        request.onupgradeneeded = (e) => {
+            db = e.target.result;
+            db.createObjectStore("photos", { keyPath: "id", autoIncrement: true });
+        };
+
+        request.onsuccess = (e) => {
+            db = e.target.result;
+            loadGallery();
+        };
+
+        request.onerror = (e) => console.error("Database error:", e);
+
+        // --- 2. Start Camera ---
+        async function startCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+                video.srcObject = stream;
+            } catch (err) {
+                alert("Could not access the camera. Please allow camera permissions in your browser settings.");
+            }
+        }
+
+        // --- 3. Apply Live Filter ---
+        filterSelect.addEventListener('change', (e) => {
+            video.className = ''; 
+            video.classList.add(e.target.value);
+        });
+
+        // --- 4. Capture & Save Photo ---
+        captureBtn.addEventListener('click', () => {
+            const context = canvas.getContext('2d');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+
+            const filterClass = filterSelect.value;
+            const filterMap = {
+                'grayscale': 'grayscale(100%)', 'sepia': 'sepia(100%)',
+                'invert': 'invert(100%)', 'blur': 'blur(4px)',
+                'contrast': 'contrast(200%)', 'none': 'none'
+            };
+            context.filter = filterMap[filterClass];
+
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.9); // High quality JPEG
+            
+            saveToDatabase(dataUrl);
+        });
+
+        function saveToDatabase(dataUrl) {
+            const tx = db.transaction("photos", "readwrite");
+            const store = tx.objectStore("photos");
+            store.add({ image: dataUrl, timestamp: Date.now() });
+            
+            tx.oncomplete = () => loadGallery();
+            tx.onerror = () => alert("Failed to save photo.");
+        }
+
+        // --- 5. Load and Render Gallery ---
+        function loadGallery() {
+            const tx = db.transaction("photos", "readonly");
+            const store = tx.objectStore("photos");
+            const request = store.getAll();
+
+            request.onsuccess = () => {
+                const photos = request.result.reverse(); // Show newest first
+                gallery.innerHTML = '';
+                
+                photos.forEach((photo) => {
+                    const div = document.createElement('div');
+                    div.className = 'gallery-item';
+
+                    const img = document.createElement('img');
+                    img.src = photo.image;
+                    img.onclick = () => openModal(photo.image);
+
+                    const actionsDiv = document.createElement('div');
+                    actionsDiv.className = 'item-actions';
+
+                    const downloadBtn = document.createElement('button');
+                    downloadBtn.innerHTML = '⬇️';
+                    downloadBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        downloadPhoto(photo.image, photo.id);
+                    };
+
+                    const deleteBtn = document.createElement('button');
+                    deleteBtn.innerHTML = '🗑️';
+                    deleteBtn.className = 'danger-btn';
+                    deleteBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        deletePhoto(photo.id);
+                    };
+
+                    actionsDiv.appendChild(downloadBtn);
+                    actionsDiv.appendChild(deleteBtn);
+                    div.appendChild(img);
+                    div.appendChild(actionsDiv);
+                    gallery.appendChild(div);
+                });
+            };
+        }
+
+        // --- 6. Photo Actions (Delete & Download) ---
+        function deletePhoto(id) {
+            if(confirm("Delete this photo?")) {
+                const tx = db.transaction("photos", "readwrite");
+                const store = tx.objectStore("photos");
+                store.delete(id);
+                tx.oncomplete = () => loadGallery();
+            }
+        }
+
+        function downloadPhoto(dataUrl, id) {
+            const a = document.createElement('a');
+            a.href = dataUrl;
+            a.download = `Photo_${id}.jpg`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        clearGalleryBtn.addEventListener('click', () => {
+            if(confirm("Are you sure you want to delete ALL photos? This cannot be undone.")) {
+                const tx = db.transaction("photos", "readwrite");
+                const store = tx.objectStore("photos");
+                store.clear();
+                tx.oncomplete = () => loadGallery();
+            }
+        });
+
+        // --- 7. Modal & Zoom Logic ---
+        function openModal(src) {
+            modalImg.src = src;
+            modal.style.display = 'flex';
+            currentZoom = 1;
+            updateZoom();
+        }
+
+        closeModalBtn.addEventListener('click', () => modal.style.display = 'none');
+
+        zoomInBtn.addEventListener('click', () => {
+            currentZoom += 0.3;
+            updateZoom();
+        });
+
+        zoomOutBtn.addEventListener('click', () => {
+            if (currentZoom > 0.4) {
+                currentZoom -= 0.3;
+                updateZoom();
+            }
+        });
+
+        function updateZoom() {
+            modalImg.style.transform = `scale(${currentZoom})`;
+        }
+
+        // Initialize
+        startCamera();
+
+    </script>
+</body>
+</html>
